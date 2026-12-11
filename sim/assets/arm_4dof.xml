@@ -1,0 +1,212 @@
+<!--
+  Adeept 4-DOF Robotic Arm Digital Twin + Red/Blue Color-Sorting Arena
+  ====================================================================
+  Coordinate convention:
+    +X : Right (toward Blue Box)
+    +Y : Forward (from arm base toward cube workspace)
+    +Z : Up (vertical)
+
+  Actuators (matching Adeept Arm Drive Board pins):
+    0: base_yaw       (D9 / Servo1)  - rotates base around +Z (0 = facing +Y)
+    1: shoulder_pitch (D6 / Servo2)  - pitches upper arm forward around -X (0 = vertical +Z)
+    2: elbow_pitch    (D5 / Servo3)  - pitches forearm forward around -X (relative to upper arm)
+    3: gripper        (D3 / Servo4)  - symmetric 2-finger claw (0 = closed, 0.026 = open)
+
+  Passive parallel-linkage mechanism:
+    `wrist_level` is coupled via a fixed tendon equality constraint so that:
+      shoulder_pitch + elbow_pitch + wrist_level = pi/2
+    This models the Adeept acrylic 4-bar parallel linkage that keeps the gripper
+    consistently oriented for clean top-down cube picking and box placement.
+-->
+<mujoco model="adeept_4dof_color_sort">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.002" gravity="0 0 -9.81" integrator="implicitfast" cone="elliptic" impratio="5"/>
+
+  <visual>
+    <headlight diffuse="0.65 0.65 0.65" ambient="0.32 0.32 0.32" specular="0.15 0.15 0.15"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global offwidth="640" offheight="480"/>
+  </visual>
+
+  <default>
+    <joint damping="0.35" armature="0.01"/>
+    <geom condim="4" friction="1.0 0.01 0.005" solref="0.01 1.0" solimp="0.95 0.99 0.001"/>
+    <default class="acrylic_dark">
+      <geom rgba="0.16 0.18 0.22 1.0" contype="1" conaffinity="1"/>
+    </default>
+    <default class="acrylic_accent">
+      <geom rgba="0.26 0.30 0.36 1.0" contype="1" conaffinity="1"/>
+    </default>
+    <default class="servo_body">
+      <geom rgba="0.08 0.08 0.10 1.0" contype="0" conaffinity="0"/>
+    </default>
+    <default class="finger_pad">
+      <geom condim="6" friction="2.0 0.05 0.01" solref="0.008 1.0" solimp="0.95 0.995 0.0005"
+            rgba="0.92 0.55 0.12 1.0"/>
+    </default>
+    <default class="box_wall">
+      <geom contype="1" conaffinity="1" friction="0.8 0.01 0.005"/>
+    </default>
+  </default>
+
+  <asset>
+    <texture name="table_grid" type="2d" builtin="checker" width="512" height="512"
+             rgb1="0.74 0.75 0.78" rgb2="0.65 0.67 0.71"/>
+    <material name="table_mat" texture="table_grid" texrepeat="10 10" reflectance="0.03"/>
+    <material name="red_cube_mat" rgba="0.88 0.14 0.14 1.0" specular="0.2" shininess="0.3"/>
+    <material name="blue_cube_mat" rgba="0.12 0.36 0.90 1.0" specular="0.2" shininess="0.3"/>
+    <material name="red_box_mat" rgba="0.78 0.16 0.16 1.0" specular="0.1"/>
+    <material name="blue_box_mat" rgba="0.14 0.34 0.80 1.0" specular="0.1"/>
+  </asset>
+
+  <worldbody>
+    <!-- Lighting -->
+    <light pos="0.25 0.35 0.95" dir="-0.2 -0.2 -1.0" diffuse="0.85 0.85 0.85" castshadow="true"/>
+    <light pos="-0.30 -0.20 0.70" dir="0.3 0.3 -1.0" diffuse="0.45 0.45 0.45" castshadow="false"/>
+
+    <!-- Tabletop -->
+    <geom name="table" type="plane" pos="0 0 0" size="0.8 0.8 0.05" material="table_mat"/>
+
+    <!-- Primary simulated USB webcam (angled front-elevated view of arm + cubes + both boxes) -->
+    <camera name="webcam" pos="0.0 0.44 0.33" xyaxes="-1 0 0 0 -0.60 0.80" fovy="52"/>
+
+    <!-- Secondary overhead debugging camera -->
+    <camera name="overhead" pos="0.0 0.12 0.52" xyaxes="1 0 0 0 1 0" fovy="50"/>
+
+    <!-- Side diagnostic camera (for verifying elbow-up IK profile) -->
+    <camera name="side_cam" pos="0.42 0.12 0.18" xyaxes="0 1 0 -0.25 0 0.97" fovy="46"/>
+
+    <!-- ==================== 4-DOF ADEEPT ROBOTIC ARM ==================== -->
+    <!-- Static acrylic base plate (A01) + Drive Board footprint -->
+    <body name="arm_base" pos="0 0 0">
+      <geom name="base_plate" type="box" pos="0 -0.02 0.008" size="0.065 0.075 0.008" class="acrylic_dark"/>
+      <geom name="turntable_bearing" type="cylinder" pos="0 0 0.022" size="0.036 0.006" rgba="0.55 0.58 0.62 1.0"/>
+
+      <!-- Joint 1: Base Yaw (D9 / Servo1) -->
+      <body name="turret" pos="0 0 0.028">
+        <joint name="base_yaw" type="hinge" axis="0 0 1" range="-1.5708 1.5708"/>
+        <geom name="turret_disc" type="cylinder" pos="0 0 0.008" size="0.034 0.008" class="acrylic_accent"/>
+        <geom name="shoulder_pillar_l" type="box" pos="-0.022 0 0.038" size="0.005 0.018 0.032" class="acrylic_dark"/>
+        <geom name="shoulder_pillar_r" type="box" pos="0.022 0 0.038" size="0.005 0.018 0.032" class="acrylic_dark"/>
+        <geom name="shoulder_servo" type="box" pos="0.028 0 0.064" size="0.011 0.014 0.014" class="servo_body"/>
+
+        <!-- Joint 2: Shoulder Pitch (D6 / Servo2) — pivot at world z = 0.028 + 0.067 = 0.095 m -->
+        <!-- Axis (-1, 0, 0): q=0 points straight +Z; positive q pitches forward toward +Y -->
+        <body name="upper_arm" pos="0 0 0.067">
+          <joint name="shoulder_pitch" type="hinge" axis="-1 0 0" range="-0.55 1.45"/>
+          <geom name="upper_arm_link" type="capsule" fromto="0 0 0 0 0 0.110" size="0.011"
+                class="acrylic_accent" mass="0.06"/>
+          <geom name="elbow_servo" type="box" pos="-0.018 0 0.110" size="0.010 0.013 0.013" class="servo_body"/>
+
+          <!-- Joint 3: Elbow Pitch (D5 / Servo3) — L1 = 0.110 m -->
+          <body name="forearm" pos="0 0 0.110">
+            <joint name="elbow_pitch" type="hinge" axis="-1 0 0" range="0.15 2.50"/>
+            <geom name="forearm_link" type="capsule" fromto="0 0 0 0 0 0.115" size="0.009"
+                  class="acrylic_dark" mass="0.05"/>
+
+            <!-- Passive Wrist Leveler (parallel 4-bar linkage keeps gripper vertical/downward) -->
+            <!-- L2 = 0.115 m -->
+            <body name="wrist_mount" pos="0 0 0.115">
+              <joint name="wrist_level" type="hinge" axis="-1 0 0" range="-3.14 3.14" damping="0.05"/>
+              <!-- At wrist_level such that shoulder + elbow + wrist_level = pi/2:
+                   local +Z points straight along +Y (forward), local +Y points straight along -Z (downward)! -->
+              <geom name="wrist_bracket" type="box" pos="0 0.005 0.014" size="0.018 0.014 0.016"
+                    class="acrylic_accent" mass="0.025"/>
+              <geom name="gripper_servo" type="box" pos="0 -0.008 0.012" size="0.012 0.010 0.012"
+                    class="servo_body"/>
+
+              <!-- Gripper pinch center site:
+                   In wrist_mount frame when total angle = pi/2:
+                   local +Z = world +Y (+0.020 m forward), local +Y = world -Z (-0.055 m downward) -->
+              <site name="gripper_tip" pos="0 0.055 0.020" size="0.005" rgba="0.1 0.95 0.2 0.0"/>
+
+              <!-- Joint 4: Symmetric 2-Finger Claw (D3 / Servo4) -->
+              <!-- Slide along +/-X; ctrl=0 -> closed gap (pads touch around cube), ctrl=0.026 -> wide open -->
+              <body name="left_finger" pos="-0.006 0.015 0.020">
+                <joint name="left_finger_slide" type="slide" axis="-1 0 0" range="0.0 0.026" damping="0.25"/>
+                <geom name="left_finger_arm" type="box" pos="-0.004 0.022 0" size="0.0035 0.026 0.006"
+                      class="acrylic_dark" mass="0.01"/>
+                <geom name="left_finger_pad" type="box" pos="-0.001 0.040 0" size="0.0025 0.012 0.008"
+                      class="finger_pad" mass="0.005"/>
+              </body>
+
+              <body name="right_finger" pos="0.006 0.015 0.020">
+                <joint name="right_finger_slide" type="slide" axis="1 0 0" range="0.0 0.026" damping="0.25"/>
+                <geom name="right_finger_arm" type="box" pos="0.004 0.022 0" size="0.0035 0.026 0.006"
+                      class="acrylic_dark" mass="0.01"/>
+                <geom name="right_finger_pad" type="box" pos="0.001 0.040 0" size="0.0025 0.012 0.008"
+                      class="finger_pad" mass="0.005"/>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+
+    <!-- ==================== SORTING BOXES (RED LEFT, BLUE RIGHT) ==================== -->
+    <!-- Red Box centered at (-0.135, 0.105, 0.0), inner cavity 0.072 x 0.072 m, wall height 0.024 m -->
+    <body name="red_box" pos="-0.135 0.105 0.0">
+      <geom name="red_box_floor" type="box" pos="0 0 0.002" size="0.042 0.042 0.002" material="red_box_mat" class="box_wall"/>
+      <geom name="red_box_w_n"   type="box" pos="0  0.039 0.014" size="0.042 0.003 0.012" material="red_box_mat" class="box_wall"/>
+      <geom name="red_box_w_s"   type="box" pos="0 -0.039 0.014" size="0.042 0.003 0.012" material="red_box_mat" class="box_wall"/>
+      <geom name="red_box_w_e"   type="box" pos=" 0.039 0 0.014" size="0.003 0.036 0.012" material="red_box_mat" class="box_wall"/>
+      <geom name="red_box_w_w"   type="box" pos="-0.039 0 0.014" size="0.003 0.036 0.012" material="red_box_mat" class="box_wall"/>
+      <site name="red_box_target" pos="0 0 0.022" size="0.005" rgba="1 0.2 0.2 0.0"/>
+    </body>
+
+    <!-- Blue Box centered at (+0.135, 0.105, 0.0), inner cavity 0.072 x 0.072 m, wall height 0.024 m -->
+    <body name="blue_box" pos="0.135 0.105 0.0">
+      <geom name="blue_box_floor" type="box" pos="0 0 0.002" size="0.042 0.042 0.002" material="blue_box_mat" class="box_wall"/>
+      <geom name="blue_box_w_n"   type="box" pos="0  0.039 0.014" size="0.042 0.003 0.012" material="blue_box_mat" class="box_wall"/>
+      <geom name="blue_box_w_s"   type="box" pos="0 -0.039 0.014" size="0.042 0.003 0.012" material="blue_box_mat" class="box_wall"/>
+      <geom name="blue_box_w_e"   type="box" pos=" 0.039 0 0.014" size="0.003 0.036 0.012" material="blue_box_mat" class="box_wall"/>
+      <geom name="blue_box_w_w"   type="box" pos="-0.039 0 0.014" size="0.003 0.036 0.012" material="blue_box_mat" class="box_wall"/>
+      <site name="blue_box_target" pos="0 0 0.022" size="0.005" rgba="0.2 0.4 1 0.0"/>
+    </body>
+
+    <!-- ==================== MANIPULATION CUBES (2.8 cm) ==================== -->
+    <body name="red_cube" pos="-0.040 0.165 0.014">
+      <freejoint name="red_cube_joint"/>
+      <geom name="red_cube_geom" type="box" size="0.014 0.014 0.014"
+            material="red_cube_mat" mass="0.018" condim="6" friction="1.4 0.02 0.005"/>
+    </body>
+
+    <body name="blue_cube" pos="0.040 0.165 0.014">
+      <freejoint name="blue_cube_joint"/>
+      <geom name="blue_cube_geom" type="box" size="0.014 0.014 0.014"
+            material="blue_cube_mat" mass="0.018" condim="6" friction="1.4 0.02 0.005"/>
+    </body>
+  </worldbody>
+
+  <!-- Fixed tendon enforcing parallel-linkage wrist orientation:
+       shoulder_pitch + elbow_pitch + wrist_level = pi/2 (1.5707963 rad) -->
+  <tendon>
+    <fixed name="wrist_level_tendon">
+      <joint joint="shoulder_pitch" coef="1.0"/>
+      <joint joint="elbow_pitch" coef="1.0"/>
+      <joint joint="wrist_level" coef="1.0"/>
+    </fixed>
+  </tendon>
+
+  <equality>
+    <!-- Keeps wrist_level_tendon == pi/2 -->
+    <tendon tendon1="wrist_level_tendon" polycoef="1.5707963 0 0 0 0" solref="0.004 1.0"/>
+    <!-- Symmetric finger coupling (single gripper servo drives both claws) -->
+    <joint joint1="right_finger_slide" joint2="left_finger_slide" polycoef="0 1 0 0 0" solref="0.004 1.0"/>
+  </equality>
+
+  <!-- 4 Position-Controlled Servo Actuators (matching Adeept AD002 servos) -->
+  <actuator>
+    <position name="act_base_yaw"       joint="base_yaw"          kp="18" kv="2.5" ctrlrange="-1.5708 1.5708" forcerange="-2.5 2.5"/>
+    <position name="act_shoulder_pitch" joint="shoulder_pitch"    kp="28" kv="3.5" ctrlrange="-0.55 1.45"     forcerange="-3.5 3.5"/>
+    <position name="act_elbow_pitch"    joint="elbow_pitch"       kp="24" kv="3.0" ctrlrange="0.15 2.50"      forcerange="-3.0 3.0"/>
+    <position name="act_gripper"        joint="left_finger_slide" kp="120" kv="10.0" ctrlrange="0.0 0.026"    forcerange="-6.0 6.0"/>
+  </actuator>
+
+  <!-- Clean neutral home keyframe: arm raised above workspace, gripper open -->
+  <keyframe>
+    <key name="home"
+         qpos="0.0 0.25 1.35 -0.0292 0.024 0.024  -0.040 0.165 0.014 1 0 0 0  0.040 0.165 0.014 1 0 0 0"
+         ctrl="0.0 0.25 1.35 0.024"/>
+  </keyframe>
+</mujoco>

@@ -1,0 +1,26 @@
+# Python & uv virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Generated outputs, datasets, checkpoints, videos
+outputs/
+checkpoints/
+datasets/
+runs/
+wandb/
+*.mp4
+*.avi
+*.pt
+*.pth
+*.safetensors
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
