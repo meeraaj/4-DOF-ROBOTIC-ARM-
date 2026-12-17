@@ -132,10 +132,11 @@ class ColorSort4DOFEnv(gym.Env):
             blue_xy = np.array([0.045, 0.165])
         else:
             # Sample two non-overlapping positions inside comfortable arm reach
-            for _ in range(100):
-                red_xy = self.np_random.uniform(low=[-0.072, 0.135], high=[0.072, 0.200])
-                blue_xy = self.np_random.uniform(low=[-0.072, 0.135], high=[0.072, 0.200])
-                if np.linalg.norm(red_xy - blue_xy) >= 0.058:
+            # with safe gripper clearance from both sorting boxes and from each other.
+            for _ in range(200):
+                red_xy = self.np_random.uniform(low=[-0.055, 0.152], high=[0.055, 0.202])
+                blue_xy = self.np_random.uniform(low=[-0.055, 0.152], high=[0.055, 0.202])
+                if np.linalg.norm(red_xy - blue_xy) >= 0.068:
                     break
 
         self.data.qpos[self._red_cube_qadr : self._red_cube_qadr + 3] = [red_xy[0], red_xy[1], cube_z]
