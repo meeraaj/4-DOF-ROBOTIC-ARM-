@@ -1,4 +1,4 @@
-"""Week 3A — Closed-Loop Pixel + Language Evaluation of Fine-Tuned SmolVLA in MuJoCo.
+"""Week 3 — Closed-Loop Pixel + Language Evaluation of Fine-Tuned SmolVLA in MuJoCo.
 
 STRICTLY BLINDFOLDED EVALUATION:
   - ZERO calls to `env.get_cube_pos()` or `inverse_kinematics()`!
@@ -39,7 +39,7 @@ from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 
 from sim.env import ColorSort4DOFEnv
 
-DEFAULT_CHECKPOINT_DIR = REPO_ROOT / "checkpoints" / "smolvla_4dof"
+DEFAULT_CHECKPOINT_DIR = REPO_ROOT / "checkpoints" / "smolvla_4dof_v3"
 DEFAULT_STORYBOARD_PATH = REPO_ROOT / "outputs" / "smolvla_eval_storyboard.png"
 
 
@@ -109,13 +109,27 @@ def save_eval_storyboard(
 
 
 @torch.no_grad()
-def predict_next_action(policy, preprocessor, postprocessor, obs: dict, task_prompt: str) -> tuple[np.ndarray, float]:
+def predict_next_action(
+    policy,
+    preprocessor,
+    postprocessor,
+    obs: dict,
+    task_prompt: str,
+    zero_noise: bool = True,
+) -> tuple[np.ndarray, float]:
     """Run SmolVLA closed-loop step (triggers Flow-Matching replanning when action queue empties)."""
     t0 = time.perf_counter()
     raw_frame = obs_to_smolvla_frame(obs, task_prompt)
     batch = preprocessor(raw_frame)
+    noise = None
+    if zero_noise:
+        noise = torch.zeros(
+            (1, policy.config.chunk_size, policy.config.max_action_dim),
+            device=batch["observation.state"].device,
+            dtype=torch.float32,
+        )
     with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
-        norm_action = policy.select_action(batch)
+        norm_action = policy.select_action(batch, noise=noise)
     action_tensor = postprocessor(norm_action)
     dt_ms = (time.perf_counter() - t0) * 1000.0
     return action_tensor.squeeze(0).numpy().astype(np.float32), dt_ms
@@ -142,7 +156,7 @@ def run_headless_eval(args: argparse.Namespace) -> None:
         torch.cuda.reset_peak_memory_stats()
 
     print("=" * 68, flush=True)
-    print(f"Week 3A — SmolVLA Blindfolded Pixel+Text Evaluation ({args.episodes} unseen episodes)", flush=True)
+    print(f"Week 3B — SmolVLA Blindfolded Pixel+Text Evaluation ({args.episodes} unseen episodes)", flush=True)
     print(f"Checkpoint: {args.checkpoint_dir} | n_action_steps={policy.config.n_action_steps}", flush=True)
     print("=" * 68, flush=True)
 
@@ -161,7 +175,9 @@ def run_headless_eval(args: argparse.Namespace) -> None:
             succeeded = False
 
             for step in range(args.max_steps):
-                action, dt_ms = predict_next_action(policy, preprocessor, postprocessor, obs, task_prompt)
+                action, dt_ms = predict_next_action(
+                    policy, preprocessor, postprocessor, obs, task_prompt, zero_noise=not args.stochastic
+                )
                 step_latencies_ms.append(dt_ms)
                 obs, _, terminated, truncated, info = env.step(action)
                 frames.append(obs["image"])
@@ -284,7 +300,9 @@ def run_live_viewer(args: argparse.Namespace) -> None:
                         if not v_handle.is_running() or abort_flag[0]:
                             break
                         t0 = time.perf_counter()
-                        action, _ = predict_next_action(policy, preprocessor, postprocessor, obs, task_prompt)
+                        action, _ = predict_next_action(
+                            policy, preprocessor, postprocessor, obs, task_prompt, zero_noise=not args.stochastic
+                        )
                         obs, _, terminated, truncated, info = env.step(action)
                         v_handle.sync()
                         sleep_s = env.control_dt - (time.perf_counter() - t0)
@@ -305,7 +323,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--checkpoint-dir", type=Path, default=DEFAULT_CHECKPOINT_DIR)
     parser.add_argument("--episodes", type=int, default=20, help="Number of unseen eval episodes.")
     parser.add_argument("--max-steps", type=int, default=140, help="Max 20 Hz steps per episode.")
-    parser.add_argument("--n-action-steps", type=int, default=15, help="Actions executed before replanning.")
+    parser.add_argument("--n-action-steps", type=int, default=12, help="Actions executed before replanning.")
+    parser.add_argument("--stochastic", action="store_true", help="Use random Gaussian noise instead of deterministic zero-noise ODE.")
     parser.add_argument("--color", choices=["red", "blue"], default="red", help="Initial viewer prompt color.")
     parser.add_argument("--seed", type=int, default=9001, help="Base seed (strictly disjoint from training).")
     parser.add_argument("--viewer", action="store_true", help="Watch SmolVLA sort live in 3D MuJoCo viewer.")

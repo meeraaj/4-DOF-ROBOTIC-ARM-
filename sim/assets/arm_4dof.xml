@@ -67,8 +67,8 @@
     <!-- Tabletop -->
     <geom name="table" type="plane" pos="0 0 0" size="0.8 0.8 0.05" material="table_mat"/>
 
-    <!-- Primary simulated USB webcam (angled front-elevated view of arm + cubes + both boxes) -->
-    <camera name="webcam" pos="0.0 0.44 0.33" xyaxes="-1 0 0 0 -0.60 0.80" fovy="52"/>
+    <!-- Primary simulated USB webcam (tightly framed front-elevated view of cubes, both boxes & gripper) -->
+    <camera name="webcam" pos="0.0 0.33 0.27" xyaxes="-1 0 0 0 -0.74 0.67" fovy="50"/>
 
     <!-- Secondary overhead debugging camera -->
     <camera name="overhead" pos="0.0 0.12 0.52" xyaxes="1 0 0 0 1 0" fovy="50"/>
