@@ -1,0 +1,62 @@
+{
+  "notes": "Servo calibration mapping between Adeept AD002 degrees [0..180] and MuJoCo/SmolVLA joint units (rad, rad, rad, m). Run `uv run python hardware/arm_interface.py --calibrate` after flashing the Arduino sketch to tune signs and safe limits for your physical arm.",
+  "serial_baud": 115200,
+  "control_hz": 20,
+  "camera_index": 0,
+  "camera_width": 320,
+  "camera_height": 240,
+  "joints": [
+    {
+      "name": "base_yaw",
+      "pin": "D9",
+      "pot_pin": "A0",
+      "deg_min": 15.0,
+      "deg_max": 165.0,
+      "deg_home": 90.0,
+      "rad_min": -1.5708,
+      "rad_max": 1.5708,
+      "rad_home": 0.0,
+      "invert": false,
+      "max_step_rad": 0.14
+    },
+    {
+      "name": "shoulder_pitch",
+      "pin": "D6",
+      "pot_pin": "A1",
+      "deg_min": 30.0,
+      "deg_max": 150.0,
+      "deg_home": 75.0,
+      "rad_min": -0.55,
+      "rad_max": 1.45,
+      "rad_home": 0.25,
+      "invert": false,
+      "max_step_rad": 0.12
+    },
+    {
+      "name": "elbow_pitch",
+      "pin": "D5",
+      "pot_pin": "A2",
+      "deg_min": 30.0,
+      "deg_max": 155.0,
+      "deg_home": 95.0,
+      "rad_min": 0.15,
+      "rad_max": 2.50,
+      "rad_home": 1.35,
+      "invert": false,
+      "max_step_rad": 0.12
+    },
+    {
+      "name": "gripper",
+      "pin": "D3",
+      "pot_pin": "A3",
+      "deg_min": 45.0,
+      "deg_max": 135.0,
+      "deg_home": 125.0,
+      "rad_min": 0.0,
+      "rad_max": 0.026,
+      "rad_home": 0.024,
+      "invert": false,
+      "max_step_rad": 0.015
+    }
+  ]
+}
